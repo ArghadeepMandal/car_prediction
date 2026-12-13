@@ -1,62 +1,83 @@
-# car_prediction
-## Objective
-The main objective of the problem is to develop the machine learning approach to forecast the demand of car rentals on an hourly basis.
-Engagement Score Prediction
-## Problem Statement
-ABC, a car rental company in Bangalore, faces a growing demand for car rentals and aims to balance supply and demand. To address this, a machine learning approach is developed to forecast the hourly demand for car rentals based on past data.
+# Car Rental Hourly Demand Forecasting
 
-## Objective
-The primary goal is to create a machine learning model that accurately predicts the demand for car rentals on an hourly basis.
+Forecast the hourly demand for rental cars (ABC car rental, Bangalore) using calendar information only: hour of day, weekday, month, day of year and so on. Models compared: Linear Regression, Decision Tree, Random Forest and XGBoost. The final model is XGBoost.
 
-## Data Dictionary
-## Train Data:
+## 1. Problem statement
 
-date: Date (yyyy-mm-dd)
-hour: Hour of the day
-demand: Number of car rentals in an hour
-## Test Data:
+## A car rental company wants to know how many cars will be rented in each hour of each day, so it can plan its fleet and avoid running out of cars at busy times or leaving cars idle at quiet times.
 
-date: Date (yyyy-mm-dd)
-hour: Hour of the day
-Submission Data:
+### Task: regression, predicting a number (demand) for every date + hour in the test set.
+### Metric: RMSE (root mean squared error). Lower is better.
+## 2. Dataset
+### File	Description
+train_E1GspfA.csv	Historical data with date, hour, demand (2018-08-18 to 2021-02-28)
+test_6QvDdzb.csv	date, hour to predict (2021-03-01 to 2022-03-28, 7,650 rows)
+sample_4E0BhPN.csv	Format of the submission file
 
-date: Date (yyyy-mm-dd)
-hour: Hour of the day
-demand: Predicted number of car rentals in an hour
-## Table of Contents
-## Importing Relevant Libraries
-## Data Inspection
-## Data Cleaning
-## Exploratory Data Analysis
-## Building Models
-5.1 K-Nearest Neighbors (KNN)
-5.2 Linear Regression
-5.3 Decision Tree
-5.4 Random Forest
-5.5 XGBoost
-5.6 Logistic Regression (Note: This is not suitable for the problem, as it's a regression task, not classification.)
-## Model Evaluation
-6.1 KNN
-6.2 Linear Regression
-6.3 Decision Tree
-6.4 Random Forest
-6.5 XGBoost
-6.6 Logistic Regression (Not applicable)
-Feature Engineering
-Model Building and Prediction
-8.1 Linear Regression
-8.2 Submission of Predictions
-Instructions for Running the Code
-## Library Installation:
+### Things worth knowing about the data:
 
+Demand is noisy, so even a good model improves only modestly on a simple "average by hour" baseline.
+Demand has a clear daily pattern (hour), a weekly pattern (weekday), and a strong peak every early-to-mid November.
+Hours with zero demand are not listed in the training file.
+The test period is entirely after the training period.
+## 3. Approach
+Feature engineering from the real date: hour, dow (weekday), weekend, month, day, doy (day of year), woy (week of year). year is intentionally excluded because tree models cannot extrapolate to a year they have not seen.
+Time-based validation (TimeSeriesSplit): always train on the past and validate on the next block, which matches how the test set is built.
+Model comparison with RMSE: baseline (mean by hour), Linear Regression, Decision Tree, Random Forest, XGBoost.
+Hyperparameter tuning with GridSearchCV using time-ordered folds.
+Final model refit on all training data. Predictions are clipped at 0 because demand cannot be negative.
+## 4. Results
+
+### Mean validation RMSE using 5 time-ordered folds (lower is better):
+
+Model	Mean RMSE
+XGBoost	36.4
+Random Forest (tuned with GridSearchCV)	36.95
+Random Forest	37.4
+Decision Tree (depth 8, min leaf 20)	38.8
+Decision Tree (no limits)	49.0
+
+In an earlier 3-fold check, a "mean demand by hour" baseline scored about 40.2 and Linear Regression about 38.9. The gain from machine learning is real but modest because hourly demand is inherently noisy.
+
+## 5. Important fixes: what was wrong in version 1
+
+The first version of this project had bugs that made its scores look reasonable while the model was not learning properly. They are documented here as lessons learned.
+
+### Problem in version 1	Why it was wrong	Fix
+1	LabelEncoder applied to the target demand	The model learned rank numbers instead of real demand, so predictions were on the wrong scale	Use the real demand values
+2	date was label-encoded and then passed to pd.to_datetime	The integers were read as nanoseconds, so every row became 1970-01-01. year, month and day were constant and only hour was used	Build features from the actual date
+3	Classification models (Logistic Regression, Decision Tree, Random Forest classifiers) with accuracy	demand has about 296 distinct values, so "classes" gave about 1% accuracy. This is a regression problem	Use regressors and RMSE
+4	StratifiedKFold and random train_test_split	Shuffling puts future days into training and leaks information. Stratification also fails with rare classes	Use TimeSeriesSplit
+5	predict_proba(...)[:,1]	Meaningless with hundreds of classes	Removed
+6	np.object, LinearRegression(normalize=True)	Removed in current NumPy / scikit-learn	Removed
+7	Grid search over a classifier with n_estimators=1, no min_samples_leaf	Tuned for the wrong metric on a poor grid	Tune a regressor on RMSE with a sensible grid
+
+The scores in version 1 (RMSE about 36 for XGBoost and 41 for Linear Regression) were measured on an encoded target with a random split, so they are not comparable with the results above.
+
+## 6. How to run
 bash
-## Copy code
-## pip install matplotlib pandas numpy seaborn scikit-learn xgboost
+git clone <your-repo-url>
+cd <repo-name>
+pip install pandas numpy scikit-learn xgboost matplotlib jupyter
+jupyter notebook Car_prediction_corrected.ipynb
 
+Keep the three CSV files in the same folder as the notebook. Running all cells prints the validation scores and writes my_submission_xgb.csv.
 
-## Note:
+## 7. Repository structure
+├── Car_prediction_corrected.ipynb   # final, corrected notebook
+├── train_E1GspfA.csv
+├── test_6QvDdzb.csv
+├── sample_4E0BhPN.csv
+├── my_submission_xgb.csv            # predictions for the test set
+└── README.md
 
-The Logistic Regression model is not suitable for regression tasks, so it should be disregarded.
-Feature engineering involves encoding categorical variables and separating the data into training and testing sets.
-Models are evaluated using root mean squared error (RMSE) and R-squared (R2) score.
-The final predictions are submitted in a CSV file (my_submission_LR.csv).
+If you keep the original notebooks (Car_prediction_LR.ipynb, Car_prediction_xgbm.ipynb), move them to an old_version/ folder and mention that they contain the bugs listed in section 5.
+
+## 8. Future improvements
+Add a holiday / festival calendar. The November demand peak suggests events matter.
+Try LightGBM (it scored slightly better than XGBoost in early tests) and ensembling.
+Tune XGBoost with GridSearchCV or Optuna using time-ordered folds.
+Add lag features such as demand at the same hour last week, if they can be used in the forecasting setting.
+## 9. Tech stack
+
+Python, pandas, NumPy, scikit-learn, XGBoost, Matplotlib, Jupyter Notebook.
